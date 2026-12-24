@@ -3,25 +3,35 @@
 Fredy still stores the search-card `price` as the listing price. Job filters (`maxPrice`) and
 notifications keep using that figure, so a scrape and a notification behave exactly as before.
 
-Beside it, each listing can carry:
+Warm-rent data lives in **fork tables**, not on upstream `listings`. Pulling a later Fredy
+release, including its new numbered migrations, does not require editing those tables.
 
-| Field | Meaning |
+| Table | What it holds |
 | --- | --- |
-| `warm_price` | Warmmiete / Gesamtmiete |
-| `cold_price` | Kaltmiete, where it can be told apart |
-| `additional_costs` | Nebenkosten |
-| `heating_costs` | Heizkosten, when stated separately |
-| `rent_enrichment_status` | `pending`, `done`, `failed` or `unsupported` |
-| `rent_enrichment_at` | When that status last changed |
+| `listing_warm_rent` | One row per listing id: `warm_price`, `cold_price`, `additional_costs`, `heating_costs`, `source` (`scrape`, `detail` or `backfill`), `status` (`pending` / `done` / `failed` / `unsupported`), `attempts`, `updated_at` |
+| `warm_rent_queue` | Listings waiting for a detail-page read |
+| `warm_rent_provider_state` | Per-provider pause and daily request count |
+| `fork_schema_migrations` | Which fork migrations have run |
 
-`GET /api/listings/table` returns these columns with every row (`SELECT l.*`).
+There are no foreign keys onto `listings`. Deleting a listing leaves orphan rows; the worker
+drops queue entries whose listing is gone, and leftover `listing_warm_rent` rows are harmless.
+
+`GET /api/listings/table` and `GET /api/listings/:id` attach the warm-rent columns to each row
+after the upstream query.
+
+## Migrations
+
+Upstream migrations stay in `lib/services/storage/migrations/sql/` and keep their numbers.
+Fork migrations live in `lib/services/storage/migrations/fork/` (`1.warm-rent.js`, …) and run
+**after** the upstream sequence. They are idempotent (`CREATE TABLE IF NOT EXISTS`, inserts that
+skip a listing already present).
 
 ## Scrape time
 
-If the search result already contains the warm rent or the charges, Fredy fills the new fields
-while storing the listing and does not open the detail page. WG-Gesucht cards quote the
-Gesamtmiete; InBerlinWohnen states Kaltmiete, Nebenkosten and Gesamtmiete; a card labelled
-Warmmiete is stored as warm.
+If the search result already contains the warm rent or the charges, Fredy fills
+`listing_warm_rent` while storing the listing and does not open the detail page. WG-Gesucht cards
+quote the Gesamtmiete; InBerlinWohnen states Kaltmiete, Nebenkosten and Gesamtmiete; a card
+labelled Warmmiete is stored as warm.
 
 ## Background enrichment
 

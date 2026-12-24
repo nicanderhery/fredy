@@ -32,6 +32,8 @@ vi.mock('../lib/notification/notify.js', () => ({ send }));
 // returned. A provider suite has no database to keep it in and must not leave work running past its
 // own end, so the queue only records what it was handed.
 vi.mock('../lib/services/listings/previewCaptureQueue.js', () => ({ enqueuePreviewCapture: vi.fn() }));
+// Provider suites mock storage and have no database. Warm-rent settle is covered by its own tests.
+vi.mock('../lib/services/listings/warmRentEnrichmentQueue.js', () => ({ settleAndEnqueueWarmRent: vi.fn() }));
 
 vi.mock('../lib/services/extractor/puppeteerExtractor.js', async (importOriginal) => {
   if (process.env.TEST_MODE !== 'offline') {

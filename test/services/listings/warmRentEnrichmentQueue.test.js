@@ -17,7 +17,10 @@ import {
   nextDueWarmRent,
   utcDay,
 } from '../../../lib/services/storage/warmRentStorage.js';
-import { processNextWarmRent } from '../../../lib/services/listings/warmRentEnrichmentQueue.js';
+import {
+  processNextWarmRent,
+  settleAndEnqueueWarmRent,
+} from '../../../lib/services/listings/warmRentEnrichmentQueue.js';
 import { WARM_RENT_ENRICHMENT_DEFAULTS } from '../../../lib/services/listings/warmRentConfig.js';
 import db from '../../../lib/services/storage/db.js';
 
@@ -44,14 +47,40 @@ const config =
     ...overrides,
   });
 
+async function storeAndSettle(provider, items) {
+  await listingsStorage.storeListings('job-1', provider, items);
+  for (const item of items) {
+    await settleAndEnqueueWarmRent(item, { providerId: provider, dealType: 'rent' });
+  }
+}
+
+async function warmRentOf(hash) {
+  return db.get(
+    `SELECT l.price, w.warm_price, w.cold_price, w.additional_costs, w.status, w.attempts, w.source
+       FROM listings l
+       LEFT JOIN listing_warm_rent w ON w.listing_id = l.id
+      WHERE l.hash = @hash`,
+    { hash },
+  );
+}
+
 describe('warm-rent enrichment queue', () => {
   beforeEach(async () => {
     await createTestDb();
     await addJobs('job-1');
   });
 
+  it('does not add warm-rent columns to the upstream listings table', async () => {
+    const columns =
+      db.dialect === 'postgres'
+        ? await db.query(`SELECT column_name AS name FROM information_schema.columns WHERE table_name = 'listings'`)
+        : await db.query(`PRAGMA table_info(listings)`);
+    expect(columns.map((column) => column.name)).not.toContain('warm_price');
+    expect(await db.tableExists('listing_warm_rent')).toBe(true);
+  });
+
   it('fills warm rent from the card when the scrape already knows it, without queueing', async () => {
-    await listingsStorage.storeListings('job-1', 'wgGesucht', [
+    await storeAndSettle('wgGesucht', [
       listing('wg-1', {
         price: 599,
         chargesIncluded: true,
@@ -60,31 +89,27 @@ describe('warm-rent enrichment queue', () => {
       }),
     ]);
 
-    const row = await db.get(`SELECT warm_price, rent_enrichment_status FROM listings WHERE hash = 'wg-1'`);
-    expect(row).toEqual({ warm_price: 599, rent_enrichment_status: 'done' });
+    expect(await warmRentOf('wg-1')).toMatchObject({ warm_price: 599, status: 'done', source: 'scrape' });
     expect(await nextDueWarmRent()).toBeUndefined();
   });
 
   it('queues an ImmoScout rental whose card only carried the cold rent', async () => {
-    await listingsStorage.storeListings('job-1', 'immoscout', [listing('168963883')]);
-    const row = await db.get(
-      `SELECT price, cold_price, warm_price, rent_enrichment_status FROM listings WHERE hash = '168963883'`,
-    );
+    await storeAndSettle('immoscout', [listing('168963883')]);
+    const row = await warmRentOf('168963883');
     expect(row.price).toBe(2300);
     expect(row.warm_price).toBeNull();
-    expect(row.rent_enrichment_status).toBe('pending');
+    expect(row.status).toBe('pending');
     expect(await nextDueWarmRent()).toMatchObject({ provider: 'immoscout' });
   });
 
   it('marks a provider without an extractor unsupported and does not queue it', async () => {
-    await listingsStorage.storeListings('job-1', 'immowelt', [listing('iw-1')]);
-    const row = await db.get(`SELECT rent_enrichment_status FROM listings WHERE hash = 'iw-1'`);
-    expect(row.rent_enrichment_status).toBe('unsupported');
+    await storeAndSettle('immowelt', [listing('iw-1')]);
+    expect((await warmRentOf('iw-1')).status).toBe('unsupported');
     expect(await nextDueWarmRent()).toBeUndefined();
   });
 
   it('writes the figures the extractor read and leaves the listed price alone', async () => {
-    await listingsStorage.storeListings('job-1', 'immoscout', [listing('168963883')]);
+    await storeAndSettle('immoscout', [listing('168963883')]);
     const extract = vi.fn(async () => ({
       ok: true,
       figures: { warmPrice: 2780, coldPrice: 2300, additionalCosts: 480, heatingCosts: null },
@@ -98,21 +123,19 @@ describe('warm-rent enrichment queue', () => {
 
     expect(step.processed).toBe(true);
     expect(step.waitMs).toBe(30_000);
-    const row = await db.get(
-      `SELECT price, warm_price, cold_price, additional_costs, rent_enrichment_status FROM listings WHERE hash = '168963883'`,
-    );
-    expect(row).toEqual({
+    expect(await warmRentOf('168963883')).toMatchObject({
       price: 2300,
       warm_price: 2780,
       cold_price: 2300,
       additional_costs: 480,
-      rent_enrichment_status: 'done',
+      status: 'done',
+      source: 'detail',
     });
     expect(await nextDueWarmRent()).toBeUndefined();
   });
 
   it('pauses a provider after a 403 and retries the listing later', async () => {
-    await listingsStorage.storeListings('job-1', 'immoscout', [listing('168963883')]);
+    await storeAndSettle('immoscout', [listing('168963883')]);
     const now = Date.now();
     const extract = vi.fn(async () => ({ ok: false, blocked: true, reason: 'blocked (403)' }));
 
@@ -124,15 +147,13 @@ describe('warm-rent enrichment queue', () => {
     expect(await nextDueWarmRent(now)).toBeUndefined();
     expect(await nextDueWarmRent(now + 300_000)).toMatchObject({ provider: 'immoscout' });
 
-    const row = await db.get(
-      `SELECT rent_enrichment_status, rent_enrichment_attempts FROM listings WHERE hash = '168963883'`,
-    );
-    expect(row.rent_enrichment_status).toBe('pending');
-    expect(row.rent_enrichment_attempts).toBe(1);
+    const row = await warmRentOf('168963883');
+    expect(row.status).toBe('pending');
+    expect(row.attempts).toBe(1);
   });
 
   it('marks the listing failed after the configured retry count', async () => {
-    await listingsStorage.storeListings('job-1', 'immoscout', [listing('168963883')]);
+    await storeAndSettle('immoscout', [listing('168963883')]);
     const extract = vi.fn(async () => ({ ok: false, blocked: false, reason: 'timeout' }));
     let now = Date.now();
 
@@ -146,13 +167,12 @@ describe('warm-rent enrichment queue', () => {
       now += 1;
     }
 
-    const row = await db.get(`SELECT rent_enrichment_status FROM listings WHERE hash = '168963883'`);
-    expect(row.rent_enrichment_status).toBe('failed');
+    expect((await warmRentOf('168963883')).status).toBe('failed');
     expect(await nextDueWarmRent(now)).toBeUndefined();
   });
 
   it('stops for the day once the daily cap is reached', async () => {
-    await listingsStorage.storeListings('job-1', 'immoscout', [listing('a'), listing('b')]);
+    await storeAndSettle('immoscout', [listing('a'), listing('b')]);
     const now = Date.now();
     const extract = vi.fn(async () => ({
       ok: true,
@@ -178,10 +198,23 @@ describe('warm-rent enrichment queue', () => {
   });
 
   it('does nothing while enrichment is switched off', async () => {
-    await listingsStorage.storeListings('job-1', 'immoscout', [listing('168963883')]);
+    await storeAndSettle('immoscout', [listing('168963883')]);
     const extract = vi.fn();
     const step = await processNextWarmRent({ extract, readConfig: config({ enabled: false }) });
     expect(step.processed).toBe(false);
     expect(extract).not.toHaveBeenCalled();
+  });
+
+  it('does not fail when the listing was hard-deleted and left an orphan warm-rent row', async () => {
+    await storeAndSettle('immoscout', [listing('168963883')]);
+    const stored = await db.get(`SELECT id FROM listings WHERE hash = '168963883'`);
+    await db.execute(`DELETE FROM listings WHERE id = @id`, { id: stored.id });
+
+    const step = await processNextWarmRent({
+      extract: vi.fn(),
+      readConfig: config({ minDelaySeconds: 0, maxDelaySeconds: 0 }),
+    });
+    expect(step.processed).toBe(true);
+    expect(await nextDueWarmRent()).toBeUndefined();
   });
 });
