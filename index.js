@@ -27,6 +27,7 @@ import { initPriceTrackingCron } from './lib/services/crons/price-tracking-cron.
 import { initTravelTimeCron } from './lib/services/crons/travel-time-cron.js';
 import { initConnectivityCron } from './lib/services/crons/connectivity-cron.js';
 import { initTourCleanupCron } from './lib/services/crons/tour-cleanup-cron.js';
+import { startWarmRentEnrichment } from './lib/services/listings/warmRentEnrichmentQueue.js';
 
 // Ensure the stealth Chromium binary (Clearcote's open build) is present and complete before jobs
 // run. download() checks the archive against the SHA-256 pinned in the SDK and the extracted tree
@@ -145,6 +146,9 @@ initTravelTimeCron();
 // and nothing at all for an address sharing a cell with one already looked up, so a restart is not
 // a moment it needs holding back from.
 initConnectivityCron();
+// Own loop, never on the scrape path: a blocked portal pauses that provider's warm-rent reads and
+// leaves job runs and notifications alone. Config/env can switch it off.
+startWarmRentEnrichment();
 
 logger.info(`Started Fredy successfully. Ui can be accessed via http://localhost:${settings.port}`);
 

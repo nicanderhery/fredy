@@ -98,6 +98,11 @@ const ListingsTable = ({
                 <span className="listingsTable__row__amount">
                   {formatListingPrice(item.price, locale, item.currency)}
                 </span>
+                {item.warm_price != null && Number(item.warm_price) !== Number(item.price) && (
+                  <span className="listingsTable__row__warm">
+                    {t('listings.warmRent', { price: formatListingPrice(item.warm_price, locale, item.currency) })}
+                  </span>
+                )}
                 <span className="listingsTable__row__perSqm">
                   <PricePerSqmBadge listing={item} />
                   <AffordabilityChip

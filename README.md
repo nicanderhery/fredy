@@ -88,9 +88,11 @@ Fredy warns about it in its log on every start until you do.
 
 > [!NOTE]
 > No configuration file is needed to start. Fredy creates `/conf/config.json` on first run if it is
-> missing. That file only says where the database is, everything else is configured in the web UI
-> and stored in the database. Documents you upload live in the database too, so the `/db` volume
-> above is all you need to keep them, and every backup already contains them.
+> missing. That file says where the database is; almost everything else is configured in the web UI
+> and stored in the database. Warm-rent enrichment is the exception: it is switched and throttled
+> in `conf/config.json` or by environment variables, see [Warm rent](doc/warm-rent.md). Documents
+> you upload live in the database too, so the `/db` volume above is all you need to keep them, and
+> every backup already contains them.
 
 `:master` follows the master branch. To pin a release, use its version tag instead, e.g.
 `ghcr.io/orangecoding/fredy:32.1.0`. Images are built for `linux/amd64` and `linux/arm64`. Logs:
@@ -342,6 +344,7 @@ listings are kept, but their matching price-change alerts are suppressed for tha
 | [Reverse proxy sign-in](doc/reverse-proxy-auth.md)     | Forward auth with Authelia, Authentik, oauth2-proxy, Traefik, Pangolin                                                                                |
 | [Debug bundles](doc/debugging.md)                      | Capturing logs for a bug report                                                                                                                       |
 | [Development](doc/development.md)                      | Dev mode, tests, fixtures, adding a language                                                                                                          |
+| [Warm rent](doc/warm-rent.md)                          | Warm/cold rent fields, the background enrichment queue, and how to switch it off                                                                      |
 | [Contributing](CONTRIBUTING.md)                        | Writing a provider or a notification adapter                                                                                                          |
 
 ### MCP server
