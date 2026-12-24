@@ -8,9 +8,9 @@ import { figuresFromListing, warmRentKnown } from '../../../lib/services/listing
 import {
   enrichmentDelayMs,
   providerBackoffMs,
-  readWarmRentEnrichmentConfig,
-  WARM_RENT_ENRICHMENT_DEFAULTS,
-} from '../../../lib/services/listings/warmRentConfig.js';
+  readEnrichmentConfig,
+  ENRICHMENT_DEFAULTS,
+} from '../../../lib/services/listings/enrichmentConfig.js';
 
 describe('figuresFromListing', () => {
   it('treats a rent quoted with the charges as the warm rent', () => {
@@ -37,16 +37,22 @@ describe('figuresFromListing', () => {
 
 describe('warm-rent enrichment config', () => {
   it('defaults to a 30-90 s delay and a daily cap of 200', async () => {
-    const config = await readWarmRentEnrichmentConfig({ config: {}, env: {} });
-    expect(config).toMatchObject(WARM_RENT_ENRICHMENT_DEFAULTS);
+    const config = await readEnrichmentConfig({ config: {}, env: {} });
+    expect(config).toMatchObject(ENRICHMENT_DEFAULTS);
   });
 
   it('lets the environment switch the queue off', async () => {
-    const config = await readWarmRentEnrichmentConfig({
+    const legacy = await readEnrichmentConfig({
       config: { warmRentEnrichment: { enabled: true } },
       env: { FREDY_WARM_RENT_ENRICHMENT: '0' },
     });
-    expect(config.enabled).toBe(false);
+    expect(legacy.enabled).toBe(false);
+
+    const generic = await readEnrichmentConfig({
+      config: { enrichment: { enabled: true } },
+      env: { FREDY_ENRICHMENT: '0' },
+    });
+    expect(generic.enabled).toBe(false);
   });
 
   it('draws the delay from the configured range', () => {
