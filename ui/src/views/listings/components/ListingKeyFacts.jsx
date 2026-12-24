@@ -9,6 +9,7 @@ import { IconHelpCircle } from '@douyinfe/semi-icons';
 import { describeBenchmark } from '../../../components/listings/PricePerSqmBadge.jsx';
 import PriceHistoryChart from './PriceHistoryChart.jsx';
 import { buildObjectFacts } from '../listingFacts.js';
+import { formatListingPrice } from '../../../services/price/priceService.js';
 import { formatDeviation } from '../../../services/listings/marketBenchmark.js';
 import { formatEuro } from '../../../components/cards/chartTheme.js';
 import { useTranslation, useLocale } from '../../../services/i18n/i18n.jsx';
@@ -89,6 +90,31 @@ export default function ListingKeyFacts({ listing, priceHistory, financeThreshol
         {price.currency && <span className="listing-keyfacts__currency">{price.currency}</span>}
         {price.reference && <span className="listing-keyfacts__reference">{price.reference}</span>}
       </div>
+      {listing.warm_price != null && (
+        <div className="listing-keyfacts__warm">
+          {t('listing.detail.fieldWarmRent')}: {formatListingPrice(listing.warm_price, locale, listing.currency)}
+          {listing.cold_price != null && (
+            <>
+              {' · '}
+              {t('listing.detail.fieldColdRent')}: {formatListingPrice(listing.cold_price, locale, listing.currency)}
+            </>
+          )}
+          {listing.additional_costs != null && (
+            <>
+              {' · '}
+              {t('listing.detail.fieldAdditionalCosts')}:{' '}
+              {formatListingPrice(listing.additional_costs, locale, listing.currency)}
+            </>
+          )}
+          {listing.heating_costs != null && (
+            <>
+              {' · '}
+              {t('listing.detail.fieldHeatingCosts')}:{' '}
+              {formatListingPrice(listing.heating_costs, locale, listing.currency)}
+            </>
+          )}
+        </div>
+      )}
 
       {(benchmark?.verdict != null || affordability) && (
         <div className="listing-keyfacts__verdicts">

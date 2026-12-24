@@ -113,6 +113,11 @@ const ListingsGrid = ({
                       {formatListingPrice(item.price, locale, item.currency)}
                     </span>
                   )}
+                  {item.warm_price != null && Number(item.warm_price) !== Number(item.price) && (
+                    <span className="listingsGrid__card__warm">
+                      {t('listings.warmRent', { price: formatListingPrice(item.warm_price, locale, item.currency) })}
+                    </span>
+                  )}
                   {/* Next to the price rather than on a line of its own: it is the same figure said
                       a second way, and reading the two together is the whole point. */}
                   <PricePerSqmBadge listing={item} />
